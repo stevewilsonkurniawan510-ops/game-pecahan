@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Game Pecahan → Desimal (Pilihan Ganda)</title>
+  <style>
+    :root{--bg:#f7fbff;--card:#ffffff;--accent:#0b74de;--ok:#16a34a;--bad:#dc2626}
+    body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;margin:0;background:linear-gradient(180deg,#eef7ff, #f7fbff);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .wrap{width:100%;max-width:760px;background:var(--card);border-radius:12px;box-shadow:0 6px 30px rgba(11,116,222,0.08);padding:28px}
+    h1{margin:0 0 6px;font-size:20px;color:#073b6b}
+    p.lead{margin:0 0 18px;color:#3b4b5b}
+    .meta{display:flex;gap:12px;margin-bottom:14px}
+    .meta div{background:#f3f7fb;padding:8px 12px;border-radius:8px;font-weight:600;color:#0b3b66}
+    .card{background:linear-gradient(180deg,#ffffff,#fbfdff);padding:18px;border-radius:10px;border:1px solid rgba(11,116,222,0.06)}
+    .fraction{font-size:28px;font-weight:700;color:var(--accent);text-align:center;margin:8px 0}
+    .choices{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+    button.choice{padding:12px;border-radius:8px;border:1px solid rgba(11,116,222,0.12);background:transparent;font-size:16px;cursor:pointer}
+    button.choice:hover{transform:translateY(-2px)}
+    .footer{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+    .small{font-size:13px;color:#415569}
+    .result{margin-top:12px;padding:10px;border-radius:8px}
+    .result.ok{background:rgba(22,163,74,0.08);border:1px solid rgba(22,163,74,0.12);color:var(--ok)}
+    .result.bad{background:rgba(220,38,38,0.06);border:1px solid rgba(220,38,38,0.08);color:var(--bad)}
+    .controls{display:flex;gap:8px}
+    .btn{padding:8px 12px;border-radius:8px;border:0;cursor:pointer;background:var(--accent);color:white}
+    .btn.secondary{background:#e6eefb;color:var(--accent);border:1px solid rgba(11,116,222,0.08)}
+    .explain{margin-top:10px;font-size:14px;color:#334155}
+    footer{margin-top:18px;text-align:center;color:#94a3b8;font-size:13px}
+    @media(max-width:520px){.choices{grid-template-columns:1fr}.meta{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <main class="wrap" role="main">
+    <header>
+      <h1>Game: Pecahan → Desimal (Pilihan Ganda)</h1>
+      <p class="lead">Tebak bentuk desimal dari pecahan yang diberikan. Cocok untuk latihan konversi pecahan berhingga dan berulang.</p>
+    </header>
+
+    <section class="meta">
+      <div>Soal: <span id="qcount">0</span>/10</div>
+      <div>Skor: <span id="score">0</span></div>
+      <div>Kesempatan: <span id="lives">3</span></div>
+    </section>
+
+    <section class="card" aria-live="polite">
+      <div class="fraction" id="frac">—</div>
+      <div style="text-align:center;color:#64748b" id="hint">Klik salah satu jawaban di bawah</div>
+
+      <div class="choices" id="choices">
+        <!-- buttons injected here -->
+      </div>
+
+      <div id="feedback"></div>
+
+      <div class="footer">
+        <div class="small">Tipe soal: <strong id="type">—</strong></div>
+        <div class="controls">
+          <button class="btn secondary" id="skip">Lewati</button>
+          <button class="btn" id="start">Mulai / Mulai Ulang</button>
+        </div>
+      </div>
+
+      <div class="explain" id="explain" aria-live="polite"></div>
+    </section>
+
+    <footer>
+      File ini bisa langsung di-paste di GitHub. Jika mau format lain (mis. soal terpisah JSON, leaderboard), beri tahu aku.
+    </footer>
+  </main>
+
+  <script>
+    // Simple Fraction -> Decimal Quiz
+    // - 10 questions per run
+    // - Mix: terminating (denoms with factors 2,5) and repeating (3,6,7,9)
+
+    const TOTAL = 10;
+    let qNum = 0, score = 0, lives = 3;
+    const fracEl = document.getElementById('frac');
+    const choicesEl = document.getElementById('choices');
+    const qcount = document.getElementById('qcount');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const feedback = document.getElementById('feedback');
+    const explain = document.getElementById('explain');
+    const hint = document.getElementById('hint');
+    const typelbl = document.getElementById('type');
+
+    function gcd(a,b){return b?gcd(b,a%b):a}
+    function simplify(n,d){const g=gcd(n,d);return [n/g,d/g]}
+
+    // generate a fraction and its decimal representation
+    function generateQuestion(){
+      // choose if terminating (60%) or repeating (40%)
+      const terminating = Math.random() < 0.6;
+      let denom;
+      if(terminating){
+        // denominators from set that produce terminating decimals (2^a * 5^b)
+        const pool = [2,4,5,8,10,16,20,25,32,40,50];
+        denom = pool[Math.floor(Math.random()*pool.length)];
+      } else {
+        const pool = [3,6,7,9,11];
+        denom = pool[Math.floor(Math.random()*pool.length)];
+      }
+      // numerator between 1 and denom-1
+      let num = Math.floor(Math.random()*(denom-1))+1;
+      // avoid trivial equal to 1
+      const s = simplify(num,denom);
+      num = s[0]; denom = s[1];
+      return {num, denom, terminating};
+    }
+
+    // convert to decimal string; for repeating, show either rounded or parenthesis notation
+    function fractionToDecimal(num,den,opts={}){
+      // opts: {showRepeating:true}
+      const showRepeating = opts.showRepeating ?? true;
+      const intPart = Math.floor(num/den);
+      let rem = num % den;
+      let decimal = '';
+      const remMap = {};
+      let idx = 0;
+      while(rem !== 0 && decimal.length < 20){
+        if(remMap[rem] !== undefined){
+          // repeating starts at remMap[rem]
+          const start = remMap[rem];
+          const nonRep = decimal.slice(0,start);
+          const rep = decimal.slice(start);
+          if(showRepeating) return `${intPart}.${nonRep}(${rep})`;
+          else return (intPart + '.' + (nonRep + rep).slice(0,6) + '...');
+        }
+        remMap[rem] = idx;
+        rem *= 10;
+        decimal += String(Math.floor(rem/den));
+        rem = rem % den;
+        idx++;
+      }
+      if(decimal === '') return String(intPart);
+      return `${intPart}.${decimal}`; // terminating (or fully expanded)
+    }
+
+    // produce multiple choices including correct answer
+    function makeChoices(num,den,terminating){
+      const correctFull = fractionToDecimal(num,den,{showRepeating:true});
+      const choices = new Set();
+      choices.add(correctFull);
+
+      // create distractors
+      // 1) Rounded decimal (2-4 dp)
+      const dec = Number((num/den).toFixed(4));
+      choices.add(dec.toString());
+      // 2) Off-by-one numerator/denominator
+      choices.add(fractionToDecimal(num+1,den,{showRepeating:true}));
+      choices.add(fractionToDecimal(Math.max(1,num-1),den,{showRepeating:true}));
+      // 3) swap digits in decimal places if terminating
+      if(terminating){
+        // show with fixed 3 decimals
+        choices.add((num/den).toFixed(3));
+      } else {
+        // repeating: a rounded form with ellipsis
+        const rnd = (num/den).toFixed(3) + '...';
+        choices.add(rnd);
+      }
+
+      // ensure we have at least 4 options
+      const arr = Array.from(choices).slice(0,4);
+      while(arr.length < 4){
+        const a = Math.floor(Math.random()*9)+1;
+        const b = Math.floor(Math.random()*12)+2;
+        arr.push(fractionToDecimal(a,b,{showRepeating:true}));
+      }
+      // shuffle and return
+      for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+      return {choices:arr, correct:correctFull};
+    }
+
+    function renderQuestion(){
+      explain.textContent = '';
+      feedback.innerHTML = '';
+      const q = generateQuestion();
+      const {num,den,terminating} = q;
+      fracEl.textContent = `${num} / ${den}`;
+      hint.textContent = terminating ? 'Konversi akan menghasilkan desimal berhingga.' : 'Konversi kemungkinan menghasilkan desimal berulang.';
+      typelbl.textContent = terminating ? 'Berhingga' : 'Berulang';
+      const {choices, correct} = makeChoices(num,den,terminating);
+      // store current answer on element
+      choicesEl.innerHTML = '';
+      choices.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = 'choice';
+        btn.type = 'button';
+        btn.textContent = c;
+        btn.addEventListener('click', ()=> handleAnswer(c, correct, num, den));
+        choicesEl.appendChild(btn);
+      });
+      // save current correct in dataset
+      choicesEl.dataset.correct = correct;
+      choicesEl.dataset.num = num;
+      choicesEl.dataset.den = den;
+    }
+
+    function handleAnswer(selected, correct, num, den){
+      // disable buttons
+      Array.from(choicesEl.children).forEach(b=>b.disabled=true);
+      if(selected === correct){
+        score += 10;
+        scoreEl.textContent = score;
+        feedback.innerHTML = `<div class="result ok">&#10003; Benar! ${num}/${den} = ${correct}</div>`;
+        explain.textContent = `Penjelasan: ${num}/${den} = ${Number(num/den)}. Bentuk lengkap: ${fractionToDecimal(num,den,{showRepeating:true})}`;
+      } else {
+        lives -= 1;
+        livesEl.textContent = lives;
+        feedback.innerHTML = `<div class="result bad">✖ Salah. Jawaban benar: ${correct}</div>`;
+        explain.textContent = `Tip: bagikan pembilang dengan penyebut atau lakukan pembagian panjang. Contoh hasil sebenarnya: ${fractionToDecimal(num,den,{showRepeating:true})}`;
+      }
+      qNum += 1;
+      qcount.textContent = qNum;
+
+      // move to next after a brief pause
+      setTimeout(()=>{
+        if(qNum >= TOTAL || lives <= 0){
+          endGame();
+        } else {
+          renderQuestion();
+        }
+      }, 900);
+    }
+
+    function endGame(){
+      choicesEl.innerHTML = '';
+      fracEl.textContent = '—';
+      hint.textContent = 'Permainan selesai';
+      feedback.innerHTML = `<div class="result ${lives<=0? 'bad':'ok'}">Permainan selesai. Skor akhir: ${score} dari ${TOTAL*10}</div>`;
+      explain.textContent = 'Klik "Mulai / Mulai Ulang" untuk main lagi.';
+    }
+
+    document.getElementById('start').addEventListener('click', ()=>{
+      qNum = 0; score = 0; lives = 3;
+      qcount.textContent = qNum;
+      scoreEl.textContent = score;
+      livesEl.textContent = lives;
+      renderQuestion();
+    });
+
+    document.getElementById('skip').addEventListener('click', ()=>{
+      // penalize small amount for skip
+      qNum += 1; qcount.textContent = qNum; score -= 2; if(score<0) score=0; scoreEl.textContent = score;
+      if(qNum >= TOTAL) endGame(); else renderQuestion();
+    });
+
+    // auto-start one question so page isn't empty
+    // (user still needs to click Mulai to reset full game)
+    renderQuestion();
+  </script>
+</body>
+</html>
